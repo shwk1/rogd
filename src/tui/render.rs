@@ -3,7 +3,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::symbols::Marker;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{
-    Axis, Block, BorderType, Borders, Chart, Clear, Dataset, GraphType, Paragraph, Sparkline, Tabs, Wrap,
+    Axis, Block, Borders, Chart, Clear, Dataset, GraphType, Paragraph, Sparkline, Tabs, Wrap,
 };
 use ratatui::Frame;
 
@@ -13,7 +13,7 @@ use super::state::{
 };
 use crate::sysfs::BoardInfo;
 use super::monitor::fmt_minutes;
-use super::theme::Theme;
+use super::theme::{Theme, ThemeStyle};
 
 /// Height = 2 margin + 3+4+3+14+4 from `draw`; width = Aura shortcuts (longest) + 2 border + 2 margin.
 const MIN_COLS: u16 = 110;
@@ -89,7 +89,7 @@ pub fn draw(frame: &mut Frame, app: &AppState) {
     draw_footer(frame, root[4], app, &theme);
 }
 
-/// Content block (lists, charts, metrics) with square corners and `view_bg` background.
+/// Content block (lists, charts, metrics) with `view_bg` background; corners follow the style.
 fn view_block<'a>(title: &'a str, theme: &Theme) -> Block<'a> {
     Block::default()
         .title(Span::styled(
@@ -97,12 +97,12 @@ fn view_block<'a>(title: &'a str, theme: &Theme) -> Block<'a> {
             Style::default().fg(theme.fg).add_modifier(Modifier::BOLD),
         ))
         .borders(Borders::ALL)
-        .border_type(BorderType::Plain)
+        .border_type(theme.border_type())
         .border_style(Style::default().fg(theme.border))
         .style(Style::default().bg(theme.view_bg).fg(theme.fg))
 }
 
-/// Chrome block (toolbars, profiles, tabs, footer) with square corners.
+/// Chrome block (toolbars, profiles, tabs, footer); corners follow the style.
 fn chrome_block<'a>(title: &'a str, theme: &Theme) -> Block<'a> {
     Block::default()
         .title(Span::styled(
@@ -110,7 +110,7 @@ fn chrome_block<'a>(title: &'a str, theme: &Theme) -> Block<'a> {
             Style::default().fg(theme.fg).add_modifier(Modifier::BOLD),
         ))
         .borders(Borders::ALL)
-        .border_type(BorderType::Plain)
+        .border_type(theme.border_type())
         .border_style(Style::default().fg(theme.border))
         .style(Style::default().bg(theme.window_alt).fg(theme.fg))
 }
@@ -120,6 +120,17 @@ fn titlebar_line(width: usize, title: &str, theme: &Theme) -> Line<'static> {
     let mut chars: Vec<char> = title.chars().take(width).collect();
     while chars.len() < width {
         chars.push(' ');
+    }
+    if theme.style == ThemeStyle::Modern {
+        // Flat bar: the app name in the accent color, the rest as quiet text.
+        let text: String = chars.into_iter().collect();
+        let (name, rest) = text.split_once(" · ").unwrap_or((text.as_str(), ""));
+        let base = Style::default().bg(theme.window_bg);
+        let mut spans = vec![Span::styled(name.to_string(), base.fg(theme.brand).add_modifier(Modifier::BOLD))];
+        if !rest.is_empty() {
+            spans.push(Span::styled(format!(" · {rest}"), base.fg(theme.muted)));
+        }
+        return Line::from(spans);
     }
 
     let (Color::Rgb(r0, g0, b0), Color::Rgb(r1, g1, b1)) = (theme.title_bg, theme.title_bg_end)
@@ -191,7 +202,7 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &AppState, theme: &Theme) {
         ),
         sep,
         Span::styled(
-            app.theme_mode().label(),
+            theme.label(),
             Style::default().fg(theme.muted),
         ),
     ]);
@@ -205,7 +216,7 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &AppState, theme: &Theme) {
         .block(
             Block::default()
                 .borders(info_borders)
-                .border_type(BorderType::Plain)
+                .border_type(theme.border_type())
                 .border_style(Style::default().fg(theme.border))
                 .style(Style::default().bg(theme.window_alt).fg(theme.fg)),
         )
@@ -238,7 +249,7 @@ fn draw_telemetry(frame: &mut Frame, area: Rect, app: &AppState, theme: &Theme) 
                 temp_val,
                 Style::default().fg(temp_col).add_modifier(Modifier::BOLD),
             )),
-            Line::from(Span::styled(temp_bar, Style::default().fg(temp_col))),
+            Line::from(bar_spans(&temp_bar, Style::default().fg(temp_col), temp_col, theme)),
         ])
         .alignment(Alignment::Center)
         .block(view_block("CPU Temp", theme)),
@@ -256,7 +267,7 @@ fn draw_telemetry(frame: &mut Frame, area: Rect, app: &AppState, theme: &Theme) 
                     txt,
                     Style::default().fg(theme.fg).add_modifier(Modifier::BOLD),
                 )),
-                Line::from(Span::styled(bar, Style::default().fg(theme.accent_alt))),
+                Line::from(bar_spans(&bar, Style::default().fg(theme.accent_alt), theme.accent_alt, theme)),
             ])
             .alignment(Alignment::Center)
             .block(view_block(fan_labels[i], theme)),
@@ -755,7 +766,7 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &AppState, theme: &Theme) {
         Paragraph::new(lines).block(
             Block::default()
                 .borders(Borders::ALL)
-                .border_type(BorderType::Plain)
+                .border_type(theme.border_type())
                 .border_style(Style::default().fg(theme.border))
                 .style(Style::default().bg(theme.window_alt).fg(theme.fg)),
         ),
@@ -770,27 +781,14 @@ fn sel_row(
     val_col: Color,
     theme: &Theme,
 ) -> Line<'static> {
-    let prefix = if selected { " ▶ " } else { "   " };
-    let bg = if selected { theme.title_bg } else { theme.view_bg };
-    let label_fg = if selected { theme.on_accent } else { theme.muted };
-    // On Win98 #000080 selection background, forcing white text guarantees contrast in Light and Dark.
-    let effective_val_fg = if selected { theme.on_accent } else { val_col };
-    Line::from(vec![
-        Span::styled(
-            format!("{prefix}{label:<16} "),
-            Style::default()
-                .bg(bg)
-                .fg(label_fg)
-                .add_modifier(if selected { Modifier::BOLD } else { Modifier::empty() }),
-        ),
-        Span::styled(
-            value,
-            Style::default()
-                .bg(bg)
-                .fg(effective_val_fg)
-                .add_modifier(if selected { Modifier::BOLD } else { Modifier::empty() }),
-        ),
-    ])
+    // Modern: the selected row's neutral data lights up in the brand red; semantic colors (ok/warn) stay.
+    let val_col = if selected && theme.style == ThemeStyle::Modern && val_col == theme.accent_alt { theme.brand } else { val_col };
+    let val_style = Style::default()
+        .fg(val_col)
+        .add_modifier(if selected { Modifier::BOLD } else { Modifier::empty() });
+    let mut spans = Vec::from(sel_label(selected, label, theme));
+    spans.extend(bar_spans(&value, val_style, val_col, theme));
+    Line::from(spans)
 }
 
 fn sel_row_with_swatch(
@@ -800,27 +798,58 @@ fn sel_row_with_swatch(
     value: String,
     theme: &Theme,
 ) -> Line<'static> {
-    let prefix = if selected { " ▶ " } else { "   " };
-    let bg = if selected { theme.title_bg } else { theme.view_bg };
-    let label_fg = if selected { theme.on_accent } else { theme.muted };
-    let text_fg = if selected { theme.on_accent } else { theme.fg };
-    Line::from(vec![
-        Span::styled(
-            format!("{prefix}{label:<16} "),
-            Style::default()
-                .bg(bg)
-                .fg(label_fg)
-                .add_modifier(if selected { Modifier::BOLD } else { Modifier::empty() }),
-        ),
-        Span::styled("  ", Style::default().bg(swatch)),
-        Span::styled(
-            format!(" {value}"),
-            Style::default()
-                .bg(bg)
-                .fg(text_fg)
-                .add_modifier(if selected { Modifier::BOLD } else { Modifier::empty() }),
-        ),
-    ])
+    let text_style = Style::default()
+        .fg(theme.fg)
+        .add_modifier(if selected { Modifier::BOLD } else { Modifier::empty() });
+    let mut spans = Vec::from(sel_label(selected, label, theme));
+    spans.push(Span::styled("  ", Style::default().bg(swatch)));
+    spans.push(Span::styled(format!(" {value}"), text_style));
+    Line::from(spans)
+}
+
+/// Marker and label of a row. Only the label is highlighted, so the value and its bar keep their
+/// own colors (a full-width selection turned bars into an unreadable white block).
+fn sel_label(selected: bool, label: &str, theme: &Theme) -> [Span<'static>; 2] {
+    let label_style = if selected {
+        Style::default().bg(theme.title_bg).fg(theme.on_accent).add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(theme.muted)
+    };
+    let marker = match (selected, theme.style) {
+        (false, _) => Span::raw("   "),
+        (true, ThemeStyle::Modern) => Span::styled(" ▌ ", Style::default().fg(theme.brand)),
+        (true, ThemeStyle::Win98) => Span::styled(" ▶ ", label_style),
+    };
+    [marker, Span::styled(format!("{label:<16} "), label_style)]
+}
+
+/// Splits text holding a `make_bar` bar into spans: the fill in `fill`, the track quieter, both
+/// with the active style's glyphs. Any other text keeps `style`.
+fn bar_spans(text: &str, style: Style, fill: Color, theme: &Theme) -> Vec<Span<'static>> {
+    let (fill_ch, track_ch) = theme.bar_glyphs();
+    let track = match theme.style {
+        ThemeStyle::Modern => Style::default().fg(theme.border),
+        ThemeStyle::Win98 => Style::default().fg(fill),
+    };
+    let mut spans = Vec::new();
+    let mut run = String::new();
+    let mut run_style = style;
+    for c in text.chars() {
+        let (ch, st) = match c {
+            '█' => (fill_ch, style.fg(fill)),
+            '░' => (track_ch, track),
+            _ => (c, style),
+        };
+        if st != run_style && !run.is_empty() {
+            spans.push(Span::styled(std::mem::take(&mut run), run_style));
+        }
+        run_style = st;
+        run.push(ch);
+    }
+    if !run.is_empty() {
+        spans.push(Span::styled(run, run_style));
+    }
+    spans
 }
 
 fn make_bar(ratio: f32, width: usize) -> String {
@@ -902,6 +931,46 @@ mod tests {
     }
 
     #[test]
+    fn selected_row_keeps_bar_colors_and_highlights_only_the_label() {
+        for theme in [Theme::light(), Theme::dark(), Theme::modern_light(), Theme::modern_dark()] {
+            let line = sel_row(true, "Battery limit", format!(" 80%  {}", make_bar(0.5, 4)), theme.ok, &theme);
+            let (fill, track) = theme.bar_glyphs();
+            assert!(line.to_string().ends_with(&format!("{fill}{fill}{track}{track}")), "{:?}", theme.style);
+            let label = line.spans.iter().find(|s| s.content.contains("Battery")).unwrap();
+            assert_eq!(label.style.bg, Some(theme.title_bg));
+            for span in line.spans.iter().filter(|s| s.content.contains(fill) || s.content.contains(track)) {
+                assert_eq!(span.style.bg, None, "bars sit on the panel background");
+                assert_ne!(span.style.fg, Some(theme.on_accent), "bars are never forced to the selection text color");
+            }
+            let fill_span = line.spans.iter().find(|s| s.content.contains(fill)).unwrap();
+            assert_eq!(fill_span.style.fg, Some(theme.ok));
+        }
+        let m = Theme::modern_dark();
+        assert!(sel_row(true, "Test", "Val".into(), m.ok, &m).to_string().starts_with(" ▌ Test"));
+    }
+
+    #[test]
+    fn modern_style_renders_flat_title_rounded_borders_and_line_bars() {
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let theme = Theme::of(ThemeStyle::Modern, mode);
+            let mut app = AppState::new();
+            app.caps = crate::tui::state::full_caps();
+            app.apply_caps();
+            app.theme_style = ThemeStyle::Modern;
+            app.theme_watcher.set_mode(mode);
+            app.fan_rpms = [Some(3000), Some(6000), Some(0)];
+            let buf = render_to_buf(&app);
+            let txt = buf_to_string(&buf);
+            assert!(txt.contains("━━━━━━──────"), "{mode:?}");
+            assert!(!txt.contains('░') && !txt.contains('┌'));
+            assert!(txt.contains('╭') && txt.contains('╯'));
+            assert_eq!(find_cell_fg(&buf, "ROGD"), Some(theme.brand));
+            assert_eq!(find_cell_bg(&buf, "ROGD"), Some(theme.window_bg));
+            assert!(txt.contains(theme.label()) && !txt.contains("Win98"));
+        }
+    }
+
+    #[test]
     fn renders_telemetry_thresholds_and_fan_bars_in_light_and_dark() {
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
             let theme = Theme::for_mode(mode);
@@ -925,7 +994,7 @@ mod tests {
             assert!(txt.contains("██████░░░░░░")); // 3000/6000 = 0.5 of width 12
             assert!(txt.contains("OK_TEST"));
             assert!(txt.contains("Tab view · q quit"));
-            assert!(txt.contains(mode.label()));
+            assert!(txt.contains(theme.label()));
             assert_eq!(find_cell_bg(&buf, "[3] Turbo"), Some(theme.title_bg));
             assert_eq!(find_cell_fg(&buf, "[1] Quiet"), Some(theme.muted));
             // Outer window background matches Win98Classic / Win98Dark

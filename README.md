@@ -10,7 +10,7 @@ Lightweight Rust daemon, CLI, and TUI for controlling ASUS ROG/TUF laptops on Li
 
 - **`rogd`**: root daemon listening on `/run/rogd.sock` (`0660`, group `wheel` by default). It switches profiles on AC/battery changes, keeps the charge limit, and applies fan curves and power limits (`PPT`/`TGP`). It also drives Aura/LampArray LEDs over `hidraw` and remaps M4, M5, and Copilot keys over `evdev`/`uinput`.
 - **`rogctl`**: command-line client. It talks to `rogd` over the Unix socket and can run directly with `sudo` when the daemon is stopped.
-- **`rog-tui`**: terminal interface built with `ratatui` (Neo-Win98 style, light or dark following Plasma 6). It shows live telemetry and controls RGB lighting, power/GPU settings, and fan curves.
+- **`rog-tui`**: terminal interface built with `ratatui` (flat modern look or Neo-Win98, light or dark following Plasma 6). It shows live telemetry and controls RGB lighting, power/GPU settings, and fan curves.
 
 ![rog-tui: fan curve editor](docs/img/rog-fans.png)
 
@@ -147,6 +147,16 @@ Define `[[rule]]` blocks at the end of `/etc/rogd/config.toml` (see [`config.exa
 
 - Rule `actions` are **`rogctl` protocol commands**, never shell commands, and cannot run `mux set`.
 - When a rule stops matching, `rogd` restores the AC or battery profile, the charge limit (the last one set with `rogctl battery limit` or the TUI, else the config's `charge_limit`), and the saved lighting state. It does **not** revert `power set`, `fan set` curve points, or `battery limit` (unless one was set by hand or in the config).
+
+## `rog-tui` Theme
+
+The default look is flat and modern, with rounded borders and a ROG red accent. For the Neo-Win98 look, create `~/.config/rogd/tui.toml` (or under `$XDG_CONFIG_HOME`):
+
+```toml
+theme = "win98"   # or "modern" (default)
+```
+
+Both styles switch between light and dark with Plasma 6 (`kdeglobals`); without Plasma they stay dark.
 
 ## `rog-tui` Keybindings
 

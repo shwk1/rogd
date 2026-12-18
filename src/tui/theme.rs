@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use ratatui::style::Color;
+use ratatui::widgets::BorderType;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeMode {
@@ -10,18 +11,30 @@ pub enum ThemeMode {
     Dark,
 }
 
-impl ThemeMode {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Light => "Win98 Light",
-            Self::Dark => "Win98 Dark",
+/// Visual family; the light/dark variant still follows the desktop (`ThemeMode`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ThemeStyle {
+    /// Flat surfaces, rounded borders, ROG red accent (public default).
+    #[default]
+    Modern,
+    /// Neo-Win98 palette aligned with Plasma 6's Win98Classic / Win98Dark.
+    Win98,
+}
+
+impl ThemeStyle {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "modern" | "default" => Some(Self::Modern),
+            "win98" => Some(Self::Win98),
+            _ => None,
         }
     }
 }
 
-/// Neo-Win98 palette aligned with Plasma 6's Win98Classic (Light) and Win98Dark (Dark).
+/// Color palette for one style and mode. Field names keep their Win98 origin; the comments give both meanings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Theme {
+    pub style: ThemeStyle,
     pub mode: ThemeMode,
     /// Window background / chrome (`#c0c0c0` / `#2b2b2b`).
     pub window_bg: Color,
@@ -41,6 +54,8 @@ pub struct Theme {
     pub title_bg_end: Color,
     /// Retro accent / secondary metrics (`#008080` / `#6eb9ff`).
     pub accent_alt: Color,
+    /// Brand accent: app name, selection marker and the selected row's bar (modern: ROG red).
+    pub brand: Color,
     /// Text on accent / selection (`#ffffff`).
     pub on_accent: Color,
     /// High-contrast semantic states.
@@ -54,6 +69,15 @@ pub struct Theme {
 }
 
 impl Theme {
+    pub const fn of(style: ThemeStyle, mode: ThemeMode) -> Self {
+        match (style, mode) {
+            (ThemeStyle::Modern, ThemeMode::Light) => Self::modern_light(),
+            (ThemeStyle::Modern, ThemeMode::Dark) => Self::modern_dark(),
+            (ThemeStyle::Win98, mode) => Self::for_mode(mode),
+        }
+    }
+
+    /// Win98 palette for `mode`.
     pub const fn for_mode(mode: ThemeMode) -> Self {
         match mode {
             ThemeMode::Light => Self::light(),
@@ -61,8 +85,82 @@ impl Theme {
         }
     }
 
+    pub fn label(&self) -> &'static str {
+        match (self.style, self.mode) {
+            (ThemeStyle::Modern, ThemeMode::Light) => "Light",
+            (ThemeStyle::Modern, ThemeMode::Dark) => "Dark",
+            (ThemeStyle::Win98, ThemeMode::Light) => "Win98 Light",
+            (ThemeStyle::Win98, ThemeMode::Dark) => "Win98 Dark",
+        }
+    }
+
+    pub fn border_type(&self) -> BorderType {
+        match self.style {
+            ThemeStyle::Modern => BorderType::Rounded,
+            ThemeStyle::Win98 => BorderType::Plain,
+        }
+    }
+
+    /// Glyphs for the filled part and the track of a bar.
+    pub fn bar_glyphs(&self) -> (char, char) {
+        match self.style {
+            ThemeStyle::Modern => ('━', '─'),
+            ThemeStyle::Win98 => ('█', '░'),
+        }
+    }
+
+    /// Flat surfaces: neutral data color, ROG red kept for identity and selection.
+    pub const fn modern_dark() -> Self {
+        Self {
+            style: ThemeStyle::Modern,
+            mode: ThemeMode::Dark,
+            window_bg: Color::Rgb(17, 19, 23),       // #111317
+            window_alt: Color::Rgb(17, 19, 23),
+            view_bg: Color::Rgb(17, 19, 23),
+            fg: Color::Rgb(230, 232, 235),           // #e6e8eb
+            muted: Color::Rgb(138, 145, 156),        // #8a919c
+            border: Color::Rgb(47, 52, 61),          // #2f343d
+            title_bg: Color::Rgb(61, 26, 32),        // #3d1a20 selection
+            title_bg_end: Color::Rgb(255, 70, 85),   // #ff4655 chart line
+            accent_alt: Color::Rgb(170, 178, 191),   // #aab2bf neutral data
+            brand: Color::Rgb(255, 70, 85),          // #ff4655 ROG red
+            on_accent: Color::Rgb(255, 255, 255),
+            ok: Color::Rgb(74, 222, 128),            // #4ade80
+            warn: Color::Rgb(251, 191, 36),          // #fbbf24
+            err: Color::Rgb(255, 120, 120),          // #ff7878
+            rgb_r: Color::Rgb(255, 110, 110),
+            rgb_g: Color::Rgb(74, 222, 128),
+            rgb_b: Color::Rgb(110, 170, 255),
+        }
+    }
+
+    pub const fn modern_light() -> Self {
+        Self {
+            style: ThemeStyle::Modern,
+            mode: ThemeMode::Light,
+            window_bg: Color::Rgb(250, 250, 251),    // #fafafb
+            window_alt: Color::Rgb(250, 250, 251),
+            view_bg: Color::Rgb(250, 250, 251),
+            fg: Color::Rgb(31, 35, 40),              // #1f2328
+            muted: Color::Rgb(101, 109, 120),        // #656d78
+            border: Color::Rgb(208, 212, 218),       // #d0d4da
+            title_bg: Color::Rgb(253, 226, 229),     // #fde2e5 selection
+            title_bg_end: Color::Rgb(200, 16, 46),   // #c8102e chart line
+            accent_alt: Color::Rgb(75, 85, 99),      // #4b5563 neutral data
+            brand: Color::Rgb(200, 16, 46),          // #c8102e ROG red
+            on_accent: Color::Rgb(122, 10, 28),      // #7a0a1c text on selection
+            ok: Color::Rgb(21, 128, 61),             // #15803d
+            warn: Color::Rgb(161, 98, 7),            // #a16207
+            err: Color::Rgb(185, 28, 28),            // #b91c1c
+            rgb_r: Color::Rgb(185, 28, 28),
+            rgb_g: Color::Rgb(21, 128, 61),
+            rgb_b: Color::Rgb(29, 78, 216),
+        }
+    }
+
     pub const fn light() -> Self {
         Self {
+            style: ThemeStyle::Win98,
             mode: ThemeMode::Light,
             window_bg: Color::Rgb(192, 192, 192),    // #c0c0c0
             window_alt: Color::Rgb(212, 208, 200),   // #d4d0c8
@@ -73,6 +171,7 @@ impl Theme {
             title_bg: Color::Rgb(0, 0, 128),         // #000080
             title_bg_end: Color::Rgb(16, 132, 208),  // #1084d0
             accent_alt: Color::Rgb(0, 128, 128),     // #008080
+            brand: Color::Rgb(0, 0, 128),            // #000080
             on_accent: Color::Rgb(255, 255, 255),    // #ffffff
             ok: Color::Rgb(0, 128, 0),               // #008000
             warn: Color::Rgb(128, 128, 0),           // #808000
@@ -85,6 +184,7 @@ impl Theme {
 
     pub const fn dark() -> Self {
         Self {
+            style: ThemeStyle::Win98,
             mode: ThemeMode::Dark,
             window_bg: Color::Rgb(43, 43, 43),       // #2b2b2b
             window_alt: Color::Rgb(54, 54, 54),      // #363636
@@ -95,6 +195,7 @@ impl Theme {
             title_bg: Color::Rgb(0, 0, 128),         // #000080
             title_bg_end: Color::Rgb(16, 132, 208),  // #1084d0
             accent_alt: Color::Rgb(110, 185, 255),   // #6eb9ff
+            brand: Color::Rgb(0, 0, 128),            // #000080
             on_accent: Color::Rgb(255, 255, 255),    // #ffffff
             ok: Color::Rgb(110, 215, 120),           // #6ed778
             warn: Color::Rgb(230, 195, 90),          // #e6c35a
@@ -106,15 +207,37 @@ impl Theme {
     }
 }
 
-/// Standard `kdeglobals` path, honouring `XDG_CONFIG_HOME`.
-pub fn default_kdeglobals_path() -> PathBuf {
+/// `rogd/tui.toml` under the XDG config dir; its only key is `theme = "modern" | "win98"`.
+pub fn default_tui_config_path() -> PathBuf {
+    config_home().join("rogd/tui.toml")
+}
+
+/// Reads `theme = "..."` from the TUI config; a missing file or unknown value means the default style.
+pub fn load_style(path: &Path) -> ThemeStyle {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| {
+            raw.lines().find_map(|l| {
+                let (k, v) = l.split('#').next()?.split_once('=')?;
+                (k.trim() == "theme").then(|| ThemeStyle::parse(v.trim().trim_matches(['"', '\''])))?
+            })
+        })
+        .unwrap_or_default()
+}
+
+fn config_home() -> PathBuf {
     if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
         if !xdg.trim().is_empty() {
-            return PathBuf::from(xdg).join("kdeglobals");
+            return PathBuf::from(xdg);
         }
     }
     let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-    PathBuf::from(home).join(".config/kdeglobals")
+    PathBuf::from(home).join(".config")
+}
+
+/// Standard `kdeglobals` path, honouring `XDG_CONFIG_HOME`.
+pub fn default_kdeglobals_path() -> PathBuf {
+    config_home().join("kdeglobals")
 }
 
 /// Detects Light/Dark mode from the contents of `kdeglobals`.
@@ -304,6 +427,27 @@ BackgroundNormal=192,192,192
         fs::write(&path, "[Colors:Window]\nBackgroundNormal=43,43,43\n").unwrap();
         assert!(watcher.refresh());
         assert_eq!(watcher.mode(), ThemeMode::Dark);
+    }
+
+    #[test]
+    fn tui_config_selects_style_and_defaults_to_modern() {
+        let r = FakeRoot::new();
+        let path = r.path("/tui.toml");
+        assert_eq!(load_style(&path), ThemeStyle::Modern, "missing file");
+        for (body, want) in [
+            ("theme = \"win98\"\n", ThemeStyle::Win98),
+            ("# comment\ntheme='WIN98' # mine\n", ThemeStyle::Win98),
+            ("theme = win98\n", ThemeStyle::Win98),
+            ("theme = \"modern\"\n", ThemeStyle::Modern),
+            ("theme = \"neon\"\n", ThemeStyle::Modern),
+            ("other = 1\n", ThemeStyle::Modern),
+        ] {
+            fs::write(&path, body).unwrap();
+            assert_eq!(load_style(&path), want, "{body}");
+        }
+        assert_eq!(Theme::of(ThemeStyle::Win98, ThemeMode::Dark), Theme::dark());
+        assert_eq!(Theme::of(ThemeStyle::Modern, ThemeMode::Light).border_type(), BorderType::Rounded);
+        assert_eq!(Theme::light().label(), "Win98 Light");
     }
 
     #[test]
