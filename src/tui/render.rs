@@ -11,6 +11,7 @@ use super::state::{
     parse_hex_rgb, ActiveTab, AppState, AuraTarget, AURA_MODES, AURA_SPEEDS, AURA_ZONES,
     LED_NAMES, LED_SHORT, LED_VISUAL_ROWS, QUICK_COLORS,
 };
+use crate::sysfs::BoardInfo;
 use super::monitor::fmt_minutes;
 use super::theme::Theme;
 
@@ -148,17 +149,28 @@ fn titlebar_line(width: usize, title: &str, theme: &Theme) -> Line<'static> {
     Line::from(spans)
 }
 
+/// Laptop model from DMI: `product_name` without the `_<board>` suffix ASUS appends
+/// (`ROG Strix G16 G614PR_G614PR` -> `ROG Strix G16 G614PR`), else the board name.
+fn model_label(b: &BoardInfo) -> &str {
+    let known = |s: &str| !s.is_empty() && s != "unknown";
+    let product = b.product_name.trim();
+    if known(product) {
+        return product.strip_suffix(&format!("_{}", b.board_name)).unwrap_or(product);
+    }
+    if known(&b.board_name) { &b.board_name } else { "" }
+}
+
 fn draw_header(frame: &mut Frame, area: Rect, app: &AppState, theme: &Theme) {
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(1), Constraint::Length(2)])
         .split(area);
 
-    let model = match app.board.board_name.as_str() {
-        "" | "unknown" => String::new(),
+    let model = match model_label(&app.board) {
+        "" => String::new(),
         m => format!(" · {m}"),
     };
-    let title = titlebar_line(rows[0].width as usize, &format!(" ROG Strix G16{model}"), theme);
+    let title = titlebar_line(rows[0].width as usize, &format!(" ROGD{model}"), theme);
     frame.render_widget(Paragraph::new(title), rows[0]);
 
     let ac_str = match app.bat_ac {
@@ -821,6 +833,15 @@ fn make_bar(ratio: f32, width: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_label_strips_asus_board_suffix() {
+        let b = |p: &str, n: &str| BoardInfo { product_name: p.into(), board_name: n.into(), bios_version: String::new() };
+        assert_eq!(model_label(&b("ROG Strix G16 G614PR_G614PR", "G614PR")), "ROG Strix G16 G614PR");
+        assert_eq!(model_label(&b("TUF Gaming FX505DD_FX505DD", "FX505DD")), "TUF Gaming FX505DD");
+        assert_eq!(model_label(&b("unknown", "G614PR")), "G614PR");
+        assert_eq!(model_label(&b("", "unknown")), "");
+    }
     use crate::tui::theme::ThemeMode;
     use ratatui::backend::TestBackend;
     use ratatui::Terminal;
@@ -925,7 +946,7 @@ mod tests {
             app.daemon_online = true;
             let buf_half = render_to_buf(&app);
             let txt_half = buf_to_string(&buf_half);
-            assert!(txt_half.contains("ROG Strix G16"));
+            assert!(txt_half.contains(" ROGD"));
             assert!(!txt_half.contains("[_][□][×]") && !txt_half.contains('■') && !txt_half.contains("BIOS"));
             assert!(!txt_half.contains("Daemon OK") && !txt_half.contains("Sin daemon"));
             assert!(txt_half.contains("██████░░░░░░"));
