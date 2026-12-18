@@ -17,7 +17,8 @@ use serde::{Deserialize, Serialize};
 use rogd::config::{Config, Rule};
 use rogd::hid::aura::{set_aura_effect, set_kbd_brightness, AuraMode, AuraSpeed, AuraZone, Rgb};
 use rogd::input::evdev::{
-    discover_asus_inputs, grab_device, read_event, VirtualKeyboard, EV_KEY, EV_SYN, SYN_REPORT,
+    discover_asus_inputs, grab_device, read_event, VirtualKeyboard, EV_KEY, EV_SYN, KEY_KBDILLUMDOWN,
+    KEY_KBDILLUMUP, SYN_REPORT,
 };
 use rogd::input::mapper::CopilotMapper;
 use rogd::procs::scan_comms;
@@ -537,6 +538,10 @@ fn run_hotkey_listener(
         } else if cfg.m5_keycodes.contains(&ev.code) {
             eprintln!("[rogd] M5 key detected (code={}) -> {}", ev.code, cfg.m5_action);
             run_action(&cfg.m5_action, cfg, brightness, last_profile, persisted);
+        } else if matches!(ev.code, KEY_KBDILLUMDOWN | KEY_KBDILLUMUP) && !kernel_kbd_backlight() {
+            // Fn+F2/F3: with no kernel LED the desktop has nothing to adjust, so drive the HID level ourselves.
+            let action = if ev.code == KEY_KBDILLUMUP { "brightness_up" } else { "brightness_down" };
+            run_action(action, cfg, brightness, last_profile, persisted);
         }
     }
 }
@@ -574,20 +579,10 @@ fn run_action(
                 Err(e) => eprintln!("[rogd] Error cycling profile: {e}"),
             }
         }
-        "cycle_brightness" => {
-            let cur = brightness.load(Ordering::Relaxed);
-            let next = (cur.min(3) + 1) % 4; // `min`: a value outside 0..=3 would overflow the +1
-            brightness.store(next, Ordering::Relaxed);
-            if let Err(e) = set_kbd_brightness(next) {
-                eprintln!("[rogd] Error setting keyboard brightness: {e}");
-            } else {
-                if let Ok(mut st) = persisted.lock() {
-                    st.last_brightness_cmd = Some(Command::AuraBrightness(next).to_string());
-                    st.save(Path::new(&cfg.state_path));
-                }
-                eprintln!("[rogd] Keyboard brightness cycled to {next}/3");
-            }
-        }
+        "cycle_brightness" => step_brightness(|cur| (cur.min(3) + 1) % 4, cfg, brightness, persisted), // `min`: >3 would overflow the +1
+        "brightness_up" => step_brightness(|cur| cur.saturating_add(1).min(3), cfg, brightness, persisted),
+        "brightness_down" => step_brightness(|cur| cur.min(3).saturating_sub(1), cfg, brightness, persisted),
+        "cycle_aura_mode" => cycle_aura_mode(cfg, persisted),
         "" | "none" => {}
         cmd => {
             // Without wait() every keypress leaves a zombie hanging off the daemon.
@@ -597,6 +592,59 @@ fn run_action(
                 });
             }
         }
+    }
+}
+
+/// True when the kernel exposes its own keyboard backlight LED: the desktop then handles Fn+F2/F3 and we stay out.
+fn kernel_kbd_backlight() -> bool {
+    fs::read_dir(sys_path("/sys/class/leds"))
+        .map(|d| d.flatten().any(|e| e.file_name().to_string_lossy().ends_with("::kbd_backlight")))
+        .unwrap_or(false)
+}
+
+/// Applies `next(current)` as the HID keyboard brightness (0..=3) and persists it on success.
+fn step_brightness(next: impl Fn(u8) -> u8, cfg: &Config, brightness: &AtomicU8, persisted: &Mutex<PersistedState>) {
+    let lvl = next(brightness.load(Ordering::Relaxed)).min(3);
+    brightness.store(lvl, Ordering::Relaxed);
+    if let Err(e) = set_kbd_brightness(lvl) {
+        eprintln!("[rogd] Error setting keyboard brightness: {e}");
+        return;
+    }
+    if let Ok(mut st) = persisted.lock() {
+        st.last_brightness_cmd = Some(Command::AuraBrightness(lvl).to_string());
+        st.save(Path::new(&cfg.state_path));
+    }
+    eprintln!("[rogd] Keyboard brightness set to {lvl}/3");
+}
+
+const AURA_CYCLE: [AuraMode; 5] =
+    [AuraMode::Static, AuraMode::Breathe, AuraMode::RainbowCycle, AuraMode::RainbowWave, AuraMode::Pulse];
+
+/// Next Aura mode after the saved one, keeping its color, speed and zone; with no saved Aura effect
+/// it starts from `initial_aura_color` (white if unset).
+fn next_aura_command(saved: Option<&str>, cfg: &Config) -> Command {
+    if let Some(Command::AuraColor { color, mode, speed, zone }) = saved.and_then(saved_command) {
+        let i = AURA_CYCLE.iter().position(|&m| m == mode).unwrap_or(0);
+        return Command::AuraColor { color, mode: AURA_CYCLE[(i + 1) % AURA_CYCLE.len()], speed, zone };
+    }
+    let color = cfg.initial_aura_color.as_deref().and_then(|h| Rgb::from_hex(h).ok()).unwrap_or(Rgb { r: 255, g: 255, b: 255 });
+    let start = AuraMode::from_str(&cfg.initial_aura_mode).unwrap_or(AuraMode::Static);
+    let i = AURA_CYCLE.iter().position(|&m| m == start).unwrap_or(0);
+    Command::AuraColor { color, mode: AURA_CYCLE[(i + 1) % AURA_CYCLE.len()], speed: AuraSpeed::Med, zone: AuraZone::All }
+}
+
+fn cycle_aura_mode(cfg: &Config, persisted: &Mutex<PersistedState>) {
+    let saved = persisted.lock().ok().and_then(|st| st.last_aura_cmd.clone());
+    let cmd = next_aura_command(saved.as_deref(), cfg);
+    match cmd.execute() {
+        Ok(msg) => {
+            if let Ok(mut st) = persisted.lock() {
+                st.last_aura_cmd = Some(cmd.to_string());
+                st.save(Path::new(&cfg.state_path));
+            }
+            eprintln!("[rogd] {msg}");
+        }
+        Err(e) => eprintln!("[rogd] Error cycling Aura mode: {e}"),
     }
 }
 
@@ -1073,6 +1121,58 @@ mod fs_tests {
         }
         assert_eq!(br.load(Ordering::Relaxed), 1);
         assert!(!r.p("/state/s.json").exists());
+    }
+
+    #[test]
+    fn brightness_up_down_clamp_without_wrapping() {
+        let r = Root::new();
+        let (c, last, s) = (cfg(&r), Mutex::new(None), st());
+        for (action, from, to) in [("brightness_up", 0, 1), ("brightness_up", 3, 3), ("brightness_up", 255, 3),
+            ("brightness_down", 3, 2), ("brightness_down", 0, 0), ("brightness_down", 255, 2)] {
+            let br = AtomicU8::new(from);
+            run_action(action, &c, &br, &last, &s);
+            assert_eq!(br.load(Ordering::Relaxed), to, "{action} from {from}");
+        }
+    }
+
+    #[test]
+    fn aura_cycle_keeps_color_and_wraps() {
+        let r = Root::new();
+        let c = cfg(&r);
+        let next = |saved: Option<&str>, c: &Config| next_aura_command(saved, c).to_string();
+        assert_eq!(next(Some("aura color ff0033 static high lightbar"), &c), "aura color ff0033 breathe high lightbar");
+        assert_eq!(next(Some("aura color ff0033 pulse"), &c), "aura color ff0033 static med all");
+        // LampArray state or nothing saved: start from the config color (white if unset) after the initial mode.
+        assert_eq!(next(Some("aura lamparray 00ff00 255"), &c), "aura color ffffff breathe med all");
+        let c = Config { initial_aura_color: Some("#00ff00".into()), initial_aura_mode: "wave".into(), ..c };
+        assert_eq!(next(None, &c), "aura color 00ff00 pulse med all");
+        // Without HID nothing is persisted.
+        let s = st();
+        cycle_aura_mode(&c, &s);
+        assert!(s.lock().unwrap().last_aura_cmd.is_none());
+    }
+
+    #[test]
+    fn kbd_illum_keys_only_act_without_kernel_led() {
+        let r = Root::new();
+        let mut raw = Vec::new();
+        for code in [KEY_KBDILLUMUP, KEY_KBDILLUMUP, KEY_KBDILLUMDOWN] {
+            raw.extend_from_slice(&[0u8; 16]);
+            raw.extend_from_slice(&EV_KEY.to_ne_bytes());
+            raw.extend_from_slice(&code.to_ne_bytes());
+            raw.extend_from_slice(&1i32.to_ne_bytes());
+        }
+        r.w("/ev", "");
+        fs::write(r.p("/ev"), raw).unwrap();
+        let c = cfg(&r);
+        let br = AtomicU8::new(1);
+        let _ = run_hotkey_listener(&r.p("/ev"), &c, &br, &Mutex::new(None), &st());
+        assert_eq!(br.load(Ordering::Relaxed), 2, "up, up (clamped at 3), down");
+        // With a kernel LED the desktop owns these keys.
+        r.w("/sys/class/leds/asus::kbd_backlight/brightness", "1\n");
+        let br = AtomicU8::new(1);
+        let _ = run_hotkey_listener(&r.p("/ev"), &c, &br, &Mutex::new(None), &st());
+        assert_eq!(br.load(Ordering::Relaxed), 1);
     }
 
     #[test]
