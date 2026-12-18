@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Keys**: Fn+F2/Fn+F3 (`KEY_KBDILLUMDOWN`/`UP`) now lower/raise the keyboard brightness through HID when the kernel exposes no `kbd_backlight` LED (on the G614PR the desktop had nothing to adjust). New hotkey actions `brightness_up`, `brightness_down` and `cycle_aura_mode` (next Aura effect keeping color, speed and zone); bind Fn+F4 (`202`) with `m5_action = "cycle_aura_mode"`.
 - **Fix**: a charge limit set with `rogctl battery limit` or the TUI is now saved in `state.json` and survives resume, `rogctl restore`, the end of a rule, and reboots. It used to be silently replaced by the config's `charge_limit` (always set by the NixOS module).
 
 ## 1.0.1 "Karane" — 2026-12-13

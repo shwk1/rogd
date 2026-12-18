@@ -15,6 +15,8 @@ pub const KEY_LEFTMETA: u16 = 125;
 pub const KEY_PROG1: u16 = 148;
 pub const KEY_F16: u16 = 186;
 pub const KEY_F23: u16 = 193;
+pub const KEY_KBDILLUMDOWN: u16 = 229;
+pub const KEY_KBDILLUMUP: u16 = 230;
 pub const KEY_PROG3: u16 = 202;
 pub const KEY_PROG4: u16 = 203;
 

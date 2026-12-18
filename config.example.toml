@@ -17,7 +17,9 @@ remap_copilot_to_rctrl = true
 m4_keycodes = [203, 186]
 m5_keycodes = [202, 148]
 
-# Actions: "cycle_profile", "cycle_brightness", "none", or a shell command
+# Actions: "cycle_profile", "cycle_brightness", "brightness_up", "brightness_down",
+# "cycle_aura_mode" (next Aura effect, same color), "none", or a shell command.
+# Fn+F2/Fn+F3 (KEY_KBDILLUMDOWN/UP) step the HID brightness on their own when the kernel has no kbd_backlight LED.
 m4_action = "cycle_profile"
 m5_action = "cycle_brightness"
 
