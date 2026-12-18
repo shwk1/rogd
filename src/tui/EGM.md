@@ -1,7 +1,7 @@
 # TUI (`rog-tui`)
 
 ## Overview
-`tui` is the terminal front end of `rogd`, built on ratatui and crossterm. It runs one synchronous loop that draws a frame, polls the keyboard, and then runs timed refreshes. `state.rs` holds all UI state in `AppState`, reads hardware status through [sysfs](../sysfs/EGM.md), and sends every hardware change to the daemon as a [protocol](../protocol/EGM.md) `Command`. `render.rs` draws `AppState` without changing it, `monitor.rs` keeps client-side history, and `theme.rs` picks a light or dark palette from the KDE Plasma `kdeglobals` file. Aura types come from [hid](../hid/EGM.md). Which tabs and controls appear depends on the `Capabilities` that `AppState` holds. The command runners and the presets path are fields that tests replace.
+`tui` is the terminal front end of `rogd`, built on ratatui and crossterm. It runs one synchronous loop that draws a frame, polls the keyboard, and then runs timed refreshes. `state.rs` holds all UI state in `AppState`, reads hardware status through [sysfs](../sysfs/EGM.md), and sends every hardware change to the daemon as a [protocol](../protocol/EGM.md) `Command`. `render.rs` draws `AppState` without changing it, `monitor.rs` keeps client-side history, and `theme.rs` builds the palette from a style (`modern` by default or `win98`, read from `~/.config/rogd/tui.toml`) and a light or dark mode read from the KDE Plasma `kdeglobals` file. Aura types come from [hid](../hid/EGM.md). Which tabs and controls appear depends on the `Capabilities` that `AppState` holds. The command runners and the presets path are fields that tests replace.
 
 ## Interface
 - `[mod.rs:monitor]`, `[mod.rs:render]`, `[mod.rs:state]`, `[mod.rs:theme]`: the four public submodules.
@@ -28,8 +28,10 @@
 - `[monitor.rs:Ring]`: fixed-size `u64` buffer with `push`, `tail`, `is_empty`, `max`.
 - `[monitor.rs:Monitor]`: rings for `cpu`, `gpu`, `fans[3]` and `power`, with `sample` and `has_data`.
 - `[monitor.rs:fmt_minutes]` `pub fn fmt_minutes(u32) -> String`: formats `2 h 05 min` or `45 min`.
-- `[theme.rs:ThemeMode]`: enum `Light | Dark`, with `label()`.
-- `[theme.rs:Theme]`: palette struct with constructors `for_mode`, `light`, `dark`.
+- `[theme.rs:ThemeMode]`: enum `Light | Dark`.
+- `[theme.rs:ThemeStyle]`: enum `Modern` (default) `| Win98`, with `parse`.
+- `[theme.rs:load_style]` / `[theme.rs:default_tui_config_path]`: read `theme = "..."` from `$XDG_CONFIG_HOME/rogd/tui.toml`; a missing file or unknown value gives `Modern`. Under `cfg(test)` `AppState::new` uses `Win98` so tests never read the developer's config.
+- `[theme.rs:Theme]`: palette struct with constructors `of(style, mode)`, `for_mode` (Win98), `light`, `dark`, `modern_light`, `modern_dark`, and `label`, `border_type` (rounded for modern), `bar_glyphs`.
 - `[theme.rs:default_kdeglobals_path]` `pub fn default_kdeglobals_path() -> PathBuf`: path of `kdeglobals`.
 - `[theme.rs:parse_kdeglobals_mode]` `pub fn parse_kdeglobals_mode(&str) -> Option<ThemeMode>`: reads the mode from `kdeglobals` text.
 - `[theme.rs:detect_mode_from_path]` `pub fn detect_mode_from_path(&Path) -> ThemeMode`: reads a file and returns the mode.
