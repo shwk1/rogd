@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **TUI**: new default flat theme with rounded borders and a ROG red accent kept for the app name and the selection; data uses a neutral tone. The Neo-Win98 look stays available with `theme = "win98"` in `~/.config/rogd/tui.toml`. The selected row now highlights only its label, so its bar keeps its color (it used to turn into a white dithered block). The header reads `ROGD · <model>` from DMI.
 - **Keys**: Fn+F2/Fn+F3 (`KEY_KBDILLUMDOWN`/`UP`) now lower/raise the keyboard brightness through HID when the kernel exposes no `kbd_backlight` LED (on the G614PR the desktop had nothing to adjust). New hotkey actions `brightness_up`, `brightness_down` and `cycle_aura_mode` (next Aura effect keeping color, speed and zone); bind Fn+F4 (`202`) with `m5_action = "cycle_aura_mode"`.
 - **Fix**: a charge limit set with `rogctl battery limit` or the TUI is now saved in `state.json` and survives resume, `rogctl restore`, the end of a rule, and reboots. It used to be silently replaced by the config's `charge_limit` (always set by the NixOS module).
 

@@ -10,7 +10,7 @@ Daemon, CLI y TUI ligeros en Rust para controlar portátiles ASUS ROG/TUF en Lin
 
 - **`rogd`**: daemon que corre como root y escucha en `/run/rogd.sock` (permisos `0660`, grupo `wheel` por defecto). Cambia de perfil al conectar o desconectar el cargador, mantiene el límite de carga, aplica curvas de ventilador y límites de potencia (`PPT`/`TGP`), controla la iluminación Aura/LampArray por `hidraw` y remapea las teclas M4, M5 y Copilot con `evdev`/`uinput`.
 - **`rogctl`**: cliente de línea de comandos. Habla con el daemon por socket Unix y, si no está activo, puede ejecutarse de forma directa con `sudo`.
-- **`rog-tui`**: interfaz en terminal construida con `ratatui` (estilo Neo-Win98, claro u oscuro según Plasma 6) para telemetría en vivo, control RGB, potencia/GPU y curvas de ventilador.
+- **`rog-tui`**: interfaz en terminal construida con `ratatui` (estilo moderno plano o Neo-Win98, claro u oscuro según Plasma 6) para telemetría en vivo, control RGB, potencia/GPU y curvas de ventilador.
 
 ![rog-tui: curva de ventilador](docs/img/rog-fans.png)
 
@@ -148,6 +148,16 @@ Puedes definir bloques `[[rule]]` al final de `/etc/rogd/config.toml` (ver [`con
 
 - Las acciones (`actions`) son **comandos de `rogctl`**, nunca comandos de shell, y `mux set` no se permite.
 - Al dejar de coincidir la regla vuelven el perfil AC/batería, el límite de carga (el último fijado con `rogctl battery limit` o el TUI; si no hay, el `charge_limit` de la config) y la luz guardada. **No** se revierten `power set`, `battery limit` (si nunca se fijó uno a mano ni en la config) ni los puntos de `fan set`.
+
+## Tema de `rog-tui`
+
+Por defecto usa un estilo moderno y plano, con bordes redondeados y acento rojo ROG. Para el estilo Neo-Win98, crea `~/.config/rogd/tui.toml` (o bajo `$XDG_CONFIG_HOME`):
+
+```toml
+theme = "win98"   # o "modern" (por defecto)
+```
+
+Ambos estilos cambian entre claro y oscuro con Plasma 6 (`kdeglobals`); sin Plasma quedan en oscuro.
 
 ## Atajos de `rog-tui`
 

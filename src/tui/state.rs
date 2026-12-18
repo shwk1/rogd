@@ -11,7 +11,7 @@ use crate::sysfs::profile::PlatformProfile;
 use crate::sysfs::battery::BatteryPower;
 use crate::sysfs::{armoury, battery, fans, profile, sys_path, BoardInfo};
 use crate::tui::monitor::{Monitor, TEMP_WARN_C};
-use crate::tui::theme::{default_kdeglobals_path, Theme, ThemeMode, ThemeWatcher};
+use crate::tui::theme::{default_kdeglobals_path, default_tui_config_path, load_style, Theme, ThemeMode, ThemeStyle, ThemeWatcher};
 
 pub const AURA_MODES: &[AuraMode] =
     &[AuraMode::Static, AuraMode::Breathe, AuraMode::RainbowCycle, AuraMode::RainbowWave, AuraMode::Pulse];
@@ -173,6 +173,7 @@ pub struct AppState {
 
     // Neo-Win98 theme synced live with Plasma 6 (`kdeglobals`)
     pub theme_watcher: ThemeWatcher,
+    pub theme_style: ThemeStyle,
 
     // Injectable seams for tests (by default they point at the real daemon/path)
     pub(crate) cmd_runner: fn(&Command) -> Result<String, String>,
@@ -253,6 +254,8 @@ impl AppState {
             fan_point_idx: 0,
             fan_points,
             theme_watcher: ThemeWatcher::new(default_kdeglobals_path()),
+            // Tests stay hermetic: never read the developer's own ~/.config/rogd/tui.toml.
+            theme_style: if cfg!(test) { ThemeStyle::Win98 } else { load_style(&default_tui_config_path()) },
             cmd_runner: send_daemon_cmd,
             rules_runner: send_daemon_quick,
             presets_path,
@@ -362,7 +365,7 @@ impl AppState {
     }
 
     pub fn theme(&self) -> Theme {
-        Theme::for_mode(self.theme_watcher.mode())
+        Theme::of(self.theme_style, self.theme_watcher.mode())
     }
 
     pub fn theme_mode(&self) -> ThemeMode {
