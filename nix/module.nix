@@ -91,13 +91,13 @@ in
     m4Action = lib.mkOption {
       type = lib.types.str;
       default = "cycle_profile";
-      description = "Action when M4 is pressed (cycle_profile, cycle_brightness, none or a command).";
+      description = "Action when M4 is pressed (cycle_profile, cycle_brightness, brightness_up, brightness_down, cycle_aura_mode, none or a command).";
     };
 
     m5Action = lib.mkOption {
       type = lib.types.str;
       default = "cycle_brightness";
-      description = "Action when M5 is pressed (cycle_profile, cycle_brightness, none or a command).";
+      description = "Action when M5 is pressed (cycle_profile, cycle_brightness, brightness_up, brightness_down, cycle_aura_mode, none or a command).";
     };
 
     initialAuraColor = lib.mkOption {
