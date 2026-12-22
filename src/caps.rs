@@ -36,7 +36,7 @@ impl Capabilities {
             cpu_temp: fans::read_cpu_temp_c().is_some(),
             aura: has_role(AsusHidRole::AuraNKey),
             lamparray: has_role(AsusHidRole::LampArray),
-            hotkeys: discover_asus_inputs().iter().any(|d| d.vendor == "0b05"),
+            hotkeys: !discover_asus_inputs().is_empty(),
         }
     }
 
@@ -118,6 +118,34 @@ mod tests {
         assert!(text.contains("fan_curves=cpu,gpu,mid\n") && text.contains("aura=yes\n"));
         assert_eq!(Capabilities::from_text(&text), c);
         assert_eq!(Capabilities::from_text(&format!("{text}future=1\nno_equals\n")), c);
+    }
+
+    #[test]
+    fn fx505dd_fixture_detects_its_features() {
+        let r = FakeRoot::new();
+        r.write("/sys/class/dmi/id/board_name", "FX505DD\n")
+            .write("/sys/class/dmi/id/product_name", "TUF Gaming FX505DD_FX505DD\n")
+            .write("/sys/firmware/acpi/platform_profile", "balanced\n")
+            .write("/sys/firmware/acpi/platform_profile_choices", "quiet balanced performance\n")
+            .write("/sys/class/power_supply/BAT0/type", "Battery\n")
+            .write("/sys/class/power_supply/BAT0/charge_control_end_threshold", "80\n")
+            .write("/sys/class/firmware-attributes/asus-armoury/attributes/panel_overdrive/current_value", "1\n")
+            .write("/sys/class/firmware-attributes/asus-armoury/attributes/panel_overdrive/possible_values", "0;1\n")
+            .write("/sys/class/hwmon/hwmon4/name", "k10temp\n")
+            .write("/sys/class/hwmon/hwmon4/temp1_input", "37000\n")
+            .write("/sys/class/hwmon/hwmon7/name", "amdgpu\n")
+            .write("/sys/class/hwmon/hwmon7/temp1_input", "37000\n")
+            .write("/sys/class/input/event11/device/name", "Asus WMI hotkeys\n")
+            .write("/sys/class/input/event11/device/id/vendor", "0000\n")
+            .write("/sys/class/input/event11/device/id/product", "0000\n")
+            .write("/sys/class/input/event11/device/capabilities/led", "0\n");
+        let c = Capabilities::detect();
+        assert_eq!(c.board, "FX505DD");
+        assert_eq!(c.profiles, ["quiet", "balanced", "performance"]);
+        assert!(c.charge_limit && c.cpu_temp && c.hotkeys && !c.aura && !c.lamparray);
+        assert_eq!(c.armoury, ["panel_overdrive"]);
+        assert!(c.fan_curves.is_empty());
+        assert_eq!(fans::read_gpu_temp_c(), Some(37.0));
     }
 
     #[test]
