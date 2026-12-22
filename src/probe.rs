@@ -137,6 +137,10 @@ pub fn dump(dest: &Path) -> Result<DumpReport, String> {
         }
     }
 
+    for led in d.list("/sys/class/leds").into_iter().filter(|n| n.ends_with("::kbd_backlight")) {
+        d.copy_all(&format!("/sys/class/leds/{led}"), &["brightness", "max_brightness"]);
+    }
+
     for ev in d.list("/sys/class/input").into_iter().filter(|n| n.starts_with("event")) {
         let dev = format!("/sys/class/input/{ev}/device");
         let rd = |f: &str| read_trimmed(sys_path(&format!("{dev}/{f}"))).unwrap_or_default().to_ascii_lowercase();
@@ -212,6 +216,9 @@ mod tests {
             .write("/sys/class/input/event5/device/name", "Mi Raton Bluetooth\n")
             .write("/sys/class/input/event5/device/id/vendor", "046d\n")
             .write("/sys/class/input/event5/device/id/product", "c539\n");
+        r.write("/sys/class/leds/asus::kbd_backlight/brightness", "2\n")
+            .write("/sys/class/leds/asus::kbd_backlight/max_brightness", "3\n")
+            .write("/sys/class/leds/input0::capslock/brightness", "0\n");
         r.write("/etc/group", "root:x:0:\n").write("/etc/hostname", "mi-maquina\n");
 
         let out = r.0.join("volcado");
@@ -223,7 +230,7 @@ mod tests {
             let rel = f.strip_prefix(&out).unwrap().to_string_lossy().to_string();
             let body = fs::read_to_string(f).unwrap();
             assert!(!body.contains("SECRET") && !body.contains("HID_UNIQ") && !body.contains("HID_PHYS"), "{rel}");
-            for bad in ["serial", "uuid", "manufacturer", "model_name", "etc/", "hidpp", "nvme", "hwmon9", "event5", "C539"] {
+            for bad in ["serial", "uuid", "manufacturer", "model_name", "etc/", "hidpp", "nvme", "hwmon9", "event5", "C539", "capslock"] {
                 assert!(!rel.contains(bad), "{rel}");
             }
         }
@@ -234,6 +241,8 @@ mod tests {
         assert_eq!(read("sys/bus/hid/devices/0003:0B05:19B6.0001/uevent"), "HID_ID=0003:00000B05:000019B6\nHID_NAME=ASUS N-KEY\n");
         assert_eq!(read("sys/class/hwmon/hwmon4/pwm1_enable"), "1\n");
         assert_eq!(read("sys/class/input/event3/device/name"), "Asus Keyboard\n");
+        assert_eq!(read("sys/class/leds/asus::kbd_backlight/brightness"), "2\n");
+        assert_eq!(read("sys/class/leds/asus::kbd_backlight/max_brightness"), "3\n");
         assert!(read("README").contains("generated with rogctl probe --dump"));
         // A second dump into a non-empty directory is rejected.
         assert!(dump(&out).unwrap_err().contains("is not empty"));
